@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ticket Details — HelpDesk Admin</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config = { darkMode: 'class', theme: { extend: { fontFamily: { display: ['Sora','sans-serif'], sans: ['Inter','sans-serif'], mono: ['JetBrains Mono','monospace'] } } } }</script>
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+<script>if (localStorage.getItem('hd_theme') === 'dark') document.documentElement.classList.add('dark');</script>
+
+<div id="sidebar"></div>
+<div class="lg:pl-64">
+  <div id="topbar"></div>
+  <main id="main" class="p-4 lg:p-8 max-w-5xl mx-auto space-y-5"></main>
+</div>
+
+<script src="../assets/js/api.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script>
+  UI.initTheme();
+  const id = new URLSearchParams(location.search).get('id');
+  const main = document.getElementById('main');
+
+  (async () => {
+    if (!UI.guardAdmin()) return;
+    let admin, team;
+    try {
+      const [{ user }, notifications, members] = await Promise.all([API.me(), API.getNotifications(), API.getTeamMembers()]);
+      admin = user; team = members;
+      const unread = notifications.filter(n => !n.read).length;
+      UI.renderShell({ role: 'admin', active: 'tickets', name: admin.name, pageTitle: 'Ticket Details', unreadCount: unread });
+    } catch (e) { UI.toast(e.message, 'error'); return; }
+
+    async function draw() {
+      let t;
+      try {
+        t = await API.getTicket(id);
+      } catch (e) {
+        main.innerHTML = `<div class="text-center py-20"><p class="text-slate-400">${e.message}</p><a href="tickets.html" class="text-teal-600 text-sm font-medium hover:underline">← Back to tickets</a></div>`;
+        return;
+      }
+      main.innerHTML = `
+        <a href="tickets.html" class="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-teal-600"><span>←</span> Back to Manage Tickets</a>
+
+        <div class="grid lg:grid-cols-3 gap-6">
+          <div class="lg:col-span-2 space-y-5">
+            <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm">
+              <p class="font-mono text-xs text-slate-400">${t.id.toUpperCase()}</p>
+              <h2 class="font-display text-xl font-bold mt-1">${t.title}</h2>
+              <div class="flex items-center gap-2 mt-3">${UI.priorityBadge(t.priority)} ${UI.statusBadge(t.status)}<span class="text-xs text-slate-400">${t.category}</span></div>
+              <div class="mt-5">${UI.lifecycleTrack(t.status)}</div>
+              <div class="mt-6">
+                <p class="text-slate-400 text-xs mb-1.5">Description</p>
+                <p class="text-sm leading-relaxed whitespace-pre-line">${t.description}</p>
+              </div>
+              ${t.attachmentName ? `<a href="${API.resolveUrl(t.attachmentUrl)}" target="_blank" class="mt-5 flex items-center gap-2 text-sm bg-slate-50 dark:bg-slate-800 rounded-xl px-3.5 py-2.5 w-fit hover:bg-slate-100 dark:hover:bg-slate-700 transition">
+                <svg class="h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21.44 11.05l-9.19 9.19a5 5 0 01-7.07-7.07l9.19-9.19a3.5 3.5 0 014.95 4.95l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>${t.attachmentName}</a>` : ''}
+            </div>
+
+            <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm">
+              <h3 class="font-display font-semibold mb-4">Comments <span class="text-slate-400 font-normal">(${(t.comments||[]).length})</span></h3>
+              <div class="space-y-4">
+                ${(t.comments||[]).length ? t.comments.map(c => `
+                  <div class="flex gap-3">
+                    <div class="h-8 w-8 rounded-full bg-teal-100 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300 text-xs font-bold flex items-center justify-center shrink-0">${UI.initials(c.author)}</div>
+                    <div class="min-w-0"><p class="text-sm"><span class="font-semibold">${c.author}</span> <span class="text-xs text-slate-400">${UI.timeAgo(c.createdAt)}</span></p>
+                    <p class="text-sm text-slate-600 dark:text-slate-300 mt-0.5">${c.text}</p></div>
+                  </div>`).join('') : `<p class="text-sm text-slate-400">No comments yet.</p>`}
+              </div>
+              <form id="comment-form" class="mt-5 flex gap-2">
+                <input id="comment-text" placeholder="Reply as ${admin.name}…" class="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm" required>
+                <button class="rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold px-4 text-sm transition">Post</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="space-y-5">
+            <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-4">
+              <h3 class="font-display font-semibold">Manage ticket</h3>
+              <div>
+                <label class="text-xs font-medium text-slate-400">Status</label>
+                <select id="status-sel" class="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm">
+                  ${['Open','In Progress','Resolved','Closed'].map(s => `<option ${s===t.status?'selected':''}>${s}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="text-xs font-medium text-slate-400">Priority</label>
+                <select id="priority-sel" class="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm">
+                  ${['Low','Medium','High'].map(p => `<option ${p===t.priority?'selected':''}>${p}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="text-xs font-medium text-slate-400">Assign to</label>
+                <select id="assign-sel" class="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm">
+                  <option value="" ${!t.assignedTo?'selected':''}>Unassigned</option>
+                  ${team.map(m => `<option ${m===t.assignedTo?'selected':''}>${m}</option>`).join('')}
+                </select>
+              </div>
+              <button id="save-btn" class="w-full rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold py-2.5 text-sm transition disabled:opacity-60">Save changes</button>
+              <button id="close-btn" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold py-2.5 text-sm transition">Mark as Closed</button>
+              <button id="delete-btn" class="w-full rounded-xl border border-rose-200 dark:border-rose-900 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 font-semibold py-2.5 text-sm transition">Delete ticket</button>
+            </div>
+
+            <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm text-sm space-y-3">
+              <h3 class="font-display font-semibold mb-1">Requester</h3>
+              <div class="flex items-center gap-3">
+                <div class="h-9 w-9 rounded-full bg-teal-600 text-white text-xs font-bold flex items-center justify-center">${UI.initials(t.requesterName || '?')}</div>
+                <div><p class="font-medium">${t.requesterName || 'Unknown'}</p><p class="text-xs text-slate-400">${t.requesterEmail || ''}</p></div>
+              </div>
+              <div class="pt-2 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-400 space-y-1">
+                <p>Raised: ${UI.fmtDateTime(t.createdAt)}</p>
+                <p>Updated: ${UI.fmtDateTime(t.updatedAt)}</p>
+              </div>
+            </div>
+          </div>
+        </div>`;
+
+      document.getElementById('comment-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const text = document.getElementById('comment-text').value.trim();
+        if (!text) return;
+        try { await API.addComment(id, text); UI.toast('Reply posted', 'success'); draw(); }
+        catch (err) { UI.toast(err.message, 'error'); }
+      });
+
+      document.getElementById('save-btn').addEventListener('click', async () => {
+        const btn = document.getElementById('save-btn');
+        btn.disabled = true; btn.textContent = 'Saving…';
+        try {
+          await API.updateTicket(id, {
+            status: document.getElementById('status-sel').value,
+            priority: document.getElementById('priority-sel').value,
+            assignedTo: document.getElementById('assign-sel').value
+          });
+          UI.toast('Ticket updated', 'success');
+          draw();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+          btn.disabled = false; btn.textContent = 'Save changes';
+        }
+      });
+
+      document.getElementById('close-btn').addEventListener('click', async () => {
+        try { await API.updateTicket(id, { status: 'Closed' }); UI.toast('Ticket closed', 'success'); draw(); }
+        catch (err) { UI.toast(err.message, 'error'); }
+      });
+
+      document.getElementById('delete-btn').addEventListener('click', async () => {
+        const ok = await UI.confirmModal({ title: 'Delete this ticket?', message: 'This will permanently remove the ticket and its comments.', confirmText: 'Delete', danger: true });
+        if (ok) {
+          try { await API.deleteTicket(id); UI.toast('Ticket deleted', 'success'); setTimeout(() => window.location.href = 'tickets.html', 500); }
+          catch (err) { UI.toast(err.message, 'error'); }
+        }
+      });
+    }
+    draw();
+  })();
+</script>
+</body>
+</html>

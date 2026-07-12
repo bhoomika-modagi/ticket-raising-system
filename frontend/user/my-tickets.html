@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Tickets — HelpDesk</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config = { darkMode: 'class', theme: { extend: { fontFamily: { display: ['Sora','sans-serif'], sans: ['Inter','sans-serif'], mono: ['JetBrains Mono','monospace'] } } } }</script>
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+<script>if (localStorage.getItem('hd_theme') === 'dark') document.documentElement.classList.add('dark');</script>
+
+<div id="sidebar"></div>
+<div class="lg:pl-64">
+  <div id="topbar"></div>
+  <main class="p-4 lg:p-8 max-w-6xl mx-auto space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 class="font-display text-xl font-bold">My Tickets</h2>
+      <a href="raise-ticket.html" class="inline-flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold px-4 py-2 rounded-xl transition">
+        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v16m8-8H4"/></svg> New Ticket
+      </a>
+    </div>
+
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm flex flex-wrap gap-3 items-center">
+      <div class="relative flex-1 min-w-[200px]">
+        <svg class="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-3.5-3.5"/></svg>
+        <input id="search" placeholder="Search tickets by title…" class="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">
+      </div>
+      <select id="filter-status" class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm">
+        <option value="">All statuses</option>
+        <option>Open</option><option>In Progress</option><option>Resolved</option><option>Closed</option>
+      </select>
+      <select id="sort-by" class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm">
+        <option value="date-desc">Newest first</option>
+        <option value="date-asc">Oldest first</option>
+        <option value="priority-desc">Priority: High → Low</option>
+        <option value="priority-asc">Priority: Low → High</option>
+      </select>
+    </div>
+
+    <div id="ticket-list" class="space-y-3"></div>
+    <div id="pagination" class="pt-2"></div>
+  </main>
+</div>
+
+<script src="../assets/js/api.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script>
+  UI.initTheme();
+  (async () => {
+    if (!UI.guardUser()) return;
+    const PRI_RANK = { Low: 1, Medium: 2, High: 3 };
+    let page = 1;
+    const perPage = 6;
+    let allTickets = [];
+
+    try {
+      const [{ user }, notifications, tickets] = await Promise.all([API.me(), API.getNotifications(), API.getTickets()]);
+      const unread = notifications.filter(n => !n.read).length;
+      UI.renderShell({ role: 'user', active: 'tickets', name: user.name, pageTitle: 'My Tickets', unreadCount: unread });
+      allTickets = tickets;
+    } catch (e) {
+      UI.toast(e.message, 'error');
+      return;
+    }
+
+    function getFiltered() {
+      let list = [...allTickets];
+      const q = document.getElementById('search').value.trim().toLowerCase();
+      const status = document.getElementById('filter-status').value;
+      const sort = document.getElementById('sort-by').value;
+      if (q) list = list.filter(t => t.title.toLowerCase().includes(q));
+      if (status) list = list.filter(t => t.status === status);
+      if (sort === 'date-desc') list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      if (sort === 'date-asc') list.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+      if (sort === 'priority-desc') list.sort((a, b) => PRI_RANK[b.priority] - PRI_RANK[a.priority]);
+      if (sort === 'priority-asc') list.sort((a, b) => PRI_RANK[a.priority] - PRI_RANK[b.priority]);
+      return list;
+    }
+
+    function render() {
+      const filtered = getFiltered();
+      const { pageItems, ...pageInfo } = UI.paginate(filtered, page, perPage);
+      const listEl = document.getElementById('ticket-list');
+
+      listEl.innerHTML = pageItems.length ? pageItems.map(t => `
+        <a href="ticket-details.html?id=${t.id}" class="card-hover block rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm">
+          <div class="flex items-start justify-between gap-3 flex-wrap">
+            <div class="min-w-0">
+              <p class="font-semibold text-sm">${t.title}</p>
+              <p class="text-xs text-slate-400 mt-1 font-mono">${t.id.toUpperCase()} · ${t.category} · ${UI.fmtDate(t.createdAt)}</p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              ${UI.priorityBadge(t.priority)} ${UI.statusBadge(t.status)}
+            </div>
+          </div>
+          <div class="mt-3">${UI.lifecycleTrack(t.status)}</div>
+        </a>`).join('') : `<div class="text-center py-14 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800">
+            <p class="text-slate-400 text-sm">No tickets match your filters.</p>
+          </div>`;
+
+      UI.renderPagination(document.getElementById('pagination'), pageInfo, (p) => { page = p; render(); });
+    }
+
+    ['search', 'filter-status', 'sort-by'].forEach(id => {
+      document.getElementById(id).addEventListener('input', () => { page = 1; render(); });
+    });
+    render();
+  })();
+</script>
+</body>
+</html>

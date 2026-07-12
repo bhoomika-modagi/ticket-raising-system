@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reports & Analytics — HelpDesk Admin</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config = { darkMode: 'class', theme: { extend: { fontFamily: { display: ['Sora','sans-serif'], sans: ['Inter','sans-serif'] } } } }</script>
+<link rel="stylesheet" href="../assets/css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+<script>if (localStorage.getItem('hd_theme') === 'dark') document.documentElement.classList.add('dark');</script>
+
+<div id="sidebar"></div>
+<div class="lg:pl-64">
+  <div id="topbar"></div>
+  <main class="p-4 lg:p-8 max-w-6xl mx-auto space-y-6">
+    <h2 class="font-display text-xl font-bold">Reports & Analytics</h2>
+
+    <div class="grid lg:grid-cols-2 gap-6">
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+        <h3 class="font-display font-semibold mb-4">Tickets by status</h3>
+        <div class="h-64"><canvas id="chart-status"></canvas></div>
+      </div>
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+        <h3 class="font-display font-semibold mb-4">Tickets by priority</h3>
+        <div class="h-64"><canvas id="chart-priority"></canvas></div>
+      </div>
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+        <h3 class="font-display font-semibold mb-4">Tickets by category</h3>
+        <div class="h-64"><canvas id="chart-category"></canvas></div>
+      </div>
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+        <h3 class="font-display font-semibold mb-4">Monthly ticket summary</h3>
+        <div class="h-64"><canvas id="chart-monthly"></canvas></div>
+      </div>
+    </div>
+
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+      <h3 class="font-display font-semibold mb-4">Category breakdown</h3>
+      <div id="cat-table" class="divide-y divide-slate-100 dark:divide-slate-800"></div>
+    </div>
+  </main>
+</div>
+
+<script src="../assets/js/api.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script>
+  UI.initTheme();
+  (async () => {
+    if (!UI.guardAdmin()) return;
+    let admin, tickets, categories;
+    try {
+      const [{ user }, notifications, ticketList, cats] = await Promise.all([API.me(), API.getNotifications(), API.getTickets(), API.getCategories()]);
+      admin = user; tickets = ticketList; categories = cats;
+      const unread = notifications.filter(n => !n.read).length;
+      UI.renderShell({ role: 'admin', active: 'reports', name: admin.name, pageTitle: 'Reports & Analytics', unreadCount: unread });
+    } catch (e) { UI.toast(e.message, 'error'); return; }
+
+    const isDark = document.documentElement.classList.contains('dark');
+    const tickColor = isDark ? '#cbd5e1' : '#475569';
+
+    const statusCounts = { Open: 0, 'In Progress': 0, Resolved: 0, Closed: 0 };
+    const priCounts = { Low: 0, Medium: 0, High: 0 };
+    const catCounts = {};
+    categories.forEach(c => catCounts[c] = 0);
+    tickets.forEach(t => {
+      statusCounts[t.status] = (statusCounts[t.status]||0)+1;
+      priCounts[t.priority] = (priCounts[t.priority]||0)+1;
+      catCounts[t.category] = (catCounts[t.category]||0)+1;
+    });
+
+    new Chart(document.getElementById('chart-status'), {
+      type: 'doughnut',
+      data: { labels: Object.keys(statusCounts), datasets: [{ data: Object.values(statusCounts), backgroundColor: ['#0ea5e9','#f59e0b','#10b981','#94a3b8'], borderWidth: 0 }] },
+      options: { plugins: { legend: { position: 'bottom', labels: { color: tickColor, boxWidth: 12, font: { size: 11 } } } } }
+    });
+    new Chart(document.getElementById('chart-priority'), {
+      type: 'bar',
+      data: { labels: Object.keys(priCounts), datasets: [{ data: Object.values(priCounts), backgroundColor: ['#94a3b8','#f59e0b','#e11d48'], borderRadius: 6 }] },
+      options: { plugins: { legend: { display: false } }, scales: { x: { ticks: { color: tickColor } }, y: { beginAtZero: true, ticks: { color: tickColor, stepSize: 1 } } } }
+    });
+    new Chart(document.getElementById('chart-category'), {
+      type: 'polarArea',
+      data: { labels: Object.keys(catCounts), datasets: [{ data: Object.values(catCounts), backgroundColor: ['#0d9488','#0ea5e9','#f59e0b','#e11d48','#8b5cf6','#64748b'] }] },
+      options: { plugins: { legend: { position: 'bottom', labels: { color: tickColor, boxWidth: 12, font: { size: 10 } } } }, scales: { r: { ticks: { display: false } } } }
+    });
+
+    const months = [];
+    const now = new Date();
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      months.push({ key: `${d.getFullYear()}-${d.getMonth()}`, label: d.toLocaleString(undefined, { month: 'short' }) });
+    }
+    const monthly = months.map(m => tickets.filter(t => {
+      const d = new Date(t.createdAt);
+      return `${d.getFullYear()}-${d.getMonth()}` === m.key;
+    }).length);
+    new Chart(document.getElementById('chart-monthly'), {
+      type: 'line',
+      data: { labels: months.map(m => m.label), datasets: [{ data: monthly, borderColor: '#0d9488', backgroundColor: 'rgba(13,148,136,.15)', fill: true, tension: 0.35, pointBackgroundColor: '#0d9488' }] },
+      options: { plugins: { legend: { display: false } }, scales: { x: { ticks: { color: tickColor } }, y: { beginAtZero: true, ticks: { color: tickColor, stepSize: 1 } } } }
+    });
+
+    document.getElementById('cat-table').innerHTML = Object.entries(catCounts).map(([cat, val]) => `
+      <div class="flex items-center justify-between py-3 text-sm">
+        <span class="font-medium">${cat}</span>
+        <div class="flex items-center gap-3 flex-1 max-w-xs ml-6">
+          <div class="h-2 flex-1 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"><div class="h-full bg-teal-600" style="width:${tickets.length ? (val/tickets.length*100).toFixed(0) : 0}%"></div></div>
+          <span class="text-slate-400 w-6 text-right">${val}</span>
+        </div>
+      </div>`).join('');
+  })();
+</script>
+</body>
+</html>

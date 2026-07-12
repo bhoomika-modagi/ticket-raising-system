@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Raise Ticket — HelpDesk</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config = { darkMode: 'class', theme: { extend: { fontFamily: { display: ['Sora','sans-serif'], sans: ['Inter','sans-serif'] } } } }</script>
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+<script>if (localStorage.getItem('hd_theme') === 'dark') document.documentElement.classList.add('dark');</script>
+
+<div id="sidebar"></div>
+<div class="lg:pl-64">
+  <div id="topbar"></div>
+  <main class="p-4 lg:p-8 max-w-2xl mx-auto">
+    <div class="mb-6">
+      <h2 class="font-display text-xl font-bold">Raise a new ticket</h2>
+      <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Give us the details and our team will get right on it.</p>
+    </div>
+
+    <form id="ticket-form" class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm space-y-5">
+      <div>
+        <label class="text-sm font-medium">Ticket title</label>
+        <input required id="title" placeholder="Briefly describe the issue" class="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm">
+      </div>
+
+      <div class="grid sm:grid-cols-2 gap-4">
+        <div>
+          <label class="text-sm font-medium">Category</label>
+          <select id="category" class="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm"></select>
+        </div>
+        <div>
+          <label class="text-sm font-medium">Priority</label>
+          <div id="priority-group" class="mt-1 grid grid-cols-3 gap-2"></div>
+        </div>
+      </div>
+
+      <div>
+        <label class="text-sm font-medium">Description</label>
+        <textarea required id="description" rows="5" placeholder="Explain what happened, when it started, and any steps you've already tried." class="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm resize-none"></textarea>
+      </div>
+
+      <div>
+        <label class="text-sm font-medium">Attachment <span class="text-slate-400 font-normal">(optional, up to 10MB)</span></label>
+        <label for="attachment" class="mt-1 flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-200 dark:border-slate-700 px-4 py-6 text-sm text-slate-500 dark:text-slate-400 cursor-pointer hover:border-teal-400 hover:text-teal-600 transition">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 16V4m0 0L7 9m5-5l5 5M5 20h14"/></svg>
+          <span id="file-label">Click to attach a file</span>
+        </label>
+        <input type="file" id="attachment" class="hidden">
+      </div>
+
+      <div class="flex items-center gap-3 pt-2">
+        <button type="submit" id="submit-btn" class="rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold px-5 py-2.5 text-sm transition disabled:opacity-60">Submit ticket</button>
+        <a href="dashboard.html" class="text-sm font-medium text-slate-500 dark:text-slate-400 hover:underline">Cancel</a>
+      </div>
+    </form>
+  </main>
+</div>
+
+<script src="../assets/js/api.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script>
+  UI.initTheme();
+  (async () => {
+    if (!UI.guardUser()) return;
+    try {
+      const [{ user }, notifications, categories, priorities] = await Promise.all([API.me(), API.getNotifications(), API.getCategories(), API.getPriorities()]);
+      const unread = notifications.filter(n => !n.read).length;
+      UI.renderShell({ role: 'user', active: 'raise', name: user.name, pageTitle: 'Raise Ticket', unreadCount: unread });
+
+      const catSel = document.getElementById('category');
+      catSel.innerHTML = categories.map(c => `<option value="${c}">${c}</option>`).join('');
+
+      let selectedPriority = priorities.includes('Medium') ? 'Medium' : priorities[0];
+      function renderPriority() {
+        document.getElementById('priority-group').innerHTML = priorities.map(p => `
+          <button type="button" data-p="${p}" class="p-btn text-sm font-medium rounded-xl border py-2 transition ${p === selectedPriority ? 'bg-teal-600 border-teal-600 text-white' : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}">${p}</button>
+        `).join('');
+        document.querySelectorAll('.p-btn').forEach(b => b.addEventListener('click', () => { selectedPriority = b.dataset.p; renderPriority(); }));
+      }
+      renderPriority();
+
+      let file = null;
+      document.getElementById('attachment').addEventListener('change', (e) => {
+        file = e.target.files[0] || null;
+        document.getElementById('file-label').textContent = file ? file.name : 'Click to attach a file';
+      });
+
+      document.getElementById('ticket-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('submit-btn');
+        btn.disabled = true; btn.textContent = 'Submitting…';
+        try {
+          let attachmentName = '', attachmentUrl = '';
+          if (file) {
+            btn.textContent = 'Uploading attachment…';
+            const dataBase64 = await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result);
+              reader.onerror = () => reject(new Error('Could not read the selected file'));
+              reader.readAsDataURL(file);
+            });
+            const uploaded = await API.uploadFile(file.name, dataBase64);
+            attachmentName = uploaded.filename;
+            attachmentUrl = uploaded.url;
+          }
+          btn.textContent = 'Submitting…';
+          const ticket = await API.createTicket({
+            title: document.getElementById('title').value.trim(),
+            category: catSel.value,
+            priority: selectedPriority,
+            description: document.getElementById('description').value.trim(),
+            attachmentName, attachmentUrl
+          });
+          UI.toast('Ticket submitted successfully', 'success');
+          setTimeout(() => window.location.href = `ticket-details.html?id=${ticket.id}`, 400);
+        } catch (err) {
+          UI.toast(err.message, 'error');
+          btn.disabled = false; btn.textContent = 'Submit ticket';
+        }
+      });
+    } catch (e) {
+      UI.toast(e.message, 'error');
+    }
+  })();
+</script>
+</body>
+</html>

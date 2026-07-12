@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ticket Details — HelpDesk</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config = { darkMode: 'class', theme: { extend: { fontFamily: { display: ['Sora','sans-serif'], sans: ['Inter','sans-serif'], mono: ['JetBrains Mono','monospace'] } } } }</script>
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+<script>if (localStorage.getItem('hd_theme') === 'dark') document.documentElement.classList.add('dark');</script>
+
+<div id="sidebar"></div>
+<div class="lg:pl-64">
+  <div id="topbar"></div>
+  <main id="main" class="p-4 lg:p-8 max-w-4xl mx-auto space-y-5"></main>
+</div>
+
+<script src="../assets/js/api.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script>
+  UI.initTheme();
+  const id = new URLSearchParams(location.search).get('id');
+  const main = document.getElementById('main');
+
+  (async () => {
+    if (!UI.guardUser()) return;
+    let user, notifications;
+    try {
+      [{ user }, notifications] = [await API.me(), await API.getNotifications()];
+    } catch (e) { UI.toast(e.message, 'error'); return; }
+    const unread = notifications.filter(n => !n.read).length;
+    UI.renderShell({ role: 'user', active: 'tickets', name: user.name, pageTitle: 'Ticket Details', unreadCount: unread });
+
+    async function draw() {
+      let t;
+      try {
+        t = await API.getTicket(id);
+      } catch (e) {
+        main.innerHTML = `<div class="text-center py-20"><p class="text-slate-400">${e.message}</p><a href="my-tickets.html" class="text-teal-600 text-sm font-medium hover:underline">← Back to My Tickets</a></div>`;
+        return;
+      }
+      main.innerHTML = `
+        <a href="my-tickets.html" class="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-teal-600"><span>←</span> Back to My Tickets</a>
+
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm">
+          <div class="flex items-start justify-between gap-3 flex-wrap">
+            <div>
+              <p class="font-mono text-xs text-slate-400">${t.id.toUpperCase()}</p>
+              <h2 class="font-display text-xl font-bold mt-1">${t.title}</h2>
+            </div>
+            <div class="flex items-center gap-2">${UI.priorityBadge(t.priority)} ${UI.statusBadge(t.status)}</div>
+          </div>
+
+          <div class="mt-5">${UI.lifecycleTrack(t.status)}</div>
+
+          <div class="grid sm:grid-cols-3 gap-4 mt-6 text-sm">
+            <div><p class="text-slate-400 text-xs">Category</p><p class="font-medium mt-0.5">${t.category}</p></div>
+            <div><p class="text-slate-400 text-xs">Assigned to</p><p class="font-medium mt-0.5">${t.assignedTo || 'Unassigned'}</p></div>
+            <div><p class="text-slate-400 text-xs">Raised on</p><p class="font-medium mt-0.5">${UI.fmtDate(t.createdAt)}</p></div>
+          </div>
+
+          <div class="mt-6">
+            <p class="text-slate-400 text-xs mb-1.5">Description</p>
+            <p class="text-sm leading-relaxed whitespace-pre-line">${t.description}</p>
+          </div>
+
+          ${t.attachmentName ? `
+            <a href="${API.resolveUrl(t.attachmentUrl)}" target="_blank" class="mt-5 flex items-center gap-2 text-sm bg-slate-50 dark:bg-slate-800 rounded-xl px-3.5 py-2.5 w-fit hover:bg-slate-100 dark:hover:bg-slate-700 transition">
+              <svg class="h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21.44 11.05l-9.19 9.19a5 5 0 01-7.07-7.07l9.19-9.19a3.5 3.5 0 014.95 4.95l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
+              ${t.attachmentName}
+            </a>` : ''}
+        </div>
+
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm">
+          <h3 class="font-display font-semibold mb-4">Comments <span class="text-slate-400 font-normal">(${(t.comments||[]).length})</span></h3>
+          <div class="space-y-4">
+            ${(t.comments||[]).length ? t.comments.map(c => `
+              <div class="flex gap-3">
+                <div class="h-8 w-8 rounded-full bg-teal-100 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300 text-xs font-bold flex items-center justify-center shrink-0">${UI.initials(c.author)}</div>
+                <div class="min-w-0">
+                  <p class="text-sm"><span class="font-semibold">${c.author}</span> ${c.authorRole === 'admin' ? '<span class="text-[10px] font-semibold uppercase tracking-wide text-teal-600 dark:text-teal-400">Support</span>' : ''} <span class="text-xs text-slate-400">${UI.timeAgo(c.createdAt)}</span></p>
+                  <p class="text-sm text-slate-600 dark:text-slate-300 mt-0.5">${c.text}</p>
+                </div>
+              </div>`).join('') : `<p class="text-sm text-slate-400">No comments yet.</p>`}
+          </div>
+          <form id="comment-form" class="mt-5 flex gap-2">
+            <input id="comment-text" placeholder="Add a comment…" class="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm" required>
+            <button class="rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold px-4 text-sm transition">Post</button>
+          </form>
+        </div>`;
+
+      document.getElementById('comment-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const text = document.getElementById('comment-text').value.trim();
+        if (!text) return;
+        try {
+          await API.addComment(id, text);
+          UI.toast('Comment added', 'success');
+          draw();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
+    }
+    draw();
+  })();
+</script>
+</body>
+</html>

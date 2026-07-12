@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard — HelpDesk</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config = { darkMode: 'class', theme: { extend: { fontFamily: { display: ['Sora','sans-serif'], sans: ['Inter','sans-serif'], mono: ['JetBrains Mono','monospace'] } } } }</script>
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+<script>if (localStorage.getItem('hd_theme') === 'dark') document.documentElement.classList.add('dark');</script>
+
+<div id="sidebar"></div>
+<div class="lg:pl-64">
+  <div id="topbar"></div>
+  <main class="p-4 lg:p-8 max-w-6xl mx-auto space-y-6">
+
+    <div class="rounded-2xl bg-gradient-to-br from-teal-600 to-teal-700 text-white p-6 sm:p-8 shadow-lg shadow-teal-600/20 fade-up">
+      <p class="text-teal-100 text-sm font-medium">Welcome back,</p>
+      <h2 id="welcome-name" class="font-display text-2xl sm:text-3xl font-bold mt-1">—</h2>
+      <p class="text-teal-100 text-sm mt-2 max-w-lg">Here's an overview of your support tickets and their current progress.</p>
+      <a href="raise-ticket.html" class="mt-5 inline-flex items-center gap-2 bg-white text-teal-700 text-sm font-semibold px-4 py-2.5 rounded-xl hover:bg-teal-50 transition">
+        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v16m8-8H4"/></svg>
+        Raise a new ticket
+      </a>
+    </div>
+
+    <div id="stat-cards" class="grid grid-cols-2 sm:grid-cols-4 gap-4"></div>
+
+    <div class="grid lg:grid-cols-3 gap-6">
+      <div class="lg:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="font-display font-semibold">Recent tickets</h3>
+          <a href="my-tickets.html" class="text-sm font-medium text-teal-600 dark:text-teal-400 hover:underline">View all</a>
+        </div>
+        <div id="recent-tickets" class="space-y-3"></div>
+      </div>
+
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+        <h3 class="font-display font-semibold mb-4">Overall progress</h3>
+        <div id="progress-breakdown" class="space-y-4"></div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script src="../assets/js/api.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script>
+  UI.initTheme();
+  (async () => {
+    if (!UI.guardUser()) return;
+    try {
+      const [{ user }, allTickets, notifications] = await Promise.all([API.me(), API.getTickets(), API.getNotifications()]);
+      const unread = notifications.filter(n => !n.read).length;
+      UI.renderShell({ role: 'user', active: 'dashboard', name: user.name, pageTitle: 'Dashboard', unreadCount: unread });
+
+      document.getElementById('welcome-name').textContent = user.name;
+
+      const counts = { Open: 0, 'In Progress': 0, Resolved: 0, Closed: 0 };
+      allTickets.forEach(t => counts[t.status] = (counts[t.status] || 0) + 1);
+
+      const cardDefs = [
+        { label: 'Total Tickets', value: allTickets.length, icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2', color: 'text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800' },
+        { label: 'Open', value: counts.Open, icon: 'M12 8v4l3 3', color: 'text-sky-600 bg-sky-100 dark:bg-sky-900/40 dark:text-sky-300' },
+        { label: 'In Progress', value: counts['In Progress'], icon: 'M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15', color: 'text-amber-600 bg-amber-100 dark:bg-amber-900/40 dark:text-amber-300' },
+        { label: 'Resolved', value: counts.Resolved, icon: 'M5 13l4 4L19 7', color: 'text-emerald-600 bg-emerald-100 dark:bg-emerald-900/40 dark:text-emerald-300' }
+      ];
+      document.getElementById('stat-cards').innerHTML = cardDefs.map(c => `
+        <div class="card-hover rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm">
+          <div class="h-9 w-9 rounded-lg ${c.color} flex items-center justify-center">
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="${c.icon}"/></svg>
+          </div>
+          <p class="mt-3 text-2xl font-display font-bold">${c.value}</p>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${c.label}</p>
+        </div>`).join('');
+
+      const recent = [...allTickets].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 5);
+      document.getElementById('recent-tickets').innerHTML = recent.length ? recent.map(t => `
+        <a href="ticket-details.html?id=${t.id}" class="block rounded-xl border border-slate-100 dark:border-slate-800 p-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <p class="font-medium text-sm truncate">${t.title}</p>
+              <p class="text-xs text-slate-400 mt-0.5 font-mono">${t.id.toUpperCase()} · ${UI.fmtDate(t.createdAt)}</p>
+            </div>
+            <div class="flex flex-col items-end gap-1 shrink-0">
+              ${UI.statusBadge(t.status)}
+            </div>
+          </div>
+          <div class="mt-3">${UI.lifecycleTrack(t.status)}</div>
+        </a>`).join('') : `<p class="text-sm text-slate-400 py-6 text-center">No tickets yet. <a href="raise-ticket.html" class="text-teal-600 hover:underline">Raise your first ticket</a>.</p>`;
+
+      const total = allTickets.length || 1;
+      document.getElementById('progress-breakdown').innerHTML = Object.entries(counts).map(([label, val]) => `
+        <div>
+          <div class="flex justify-between text-sm mb-1">
+            <span class="font-medium">${label}</span>
+            <span class="text-slate-400">${val}</span>
+          </div>
+          <div class="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+            <div class="h-full bg-teal-600 rounded-full" style="width:${(val/total*100).toFixed(0)}%"></div>
+          </div>
+        </div>`).join('');
+    } catch (e) {
+      UI.toast(e.message, 'error');
+    }
+  })();
+</script>
+</body>
+</html>

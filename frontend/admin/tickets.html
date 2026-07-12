@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Manage Tickets — HelpDesk Admin</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config = { darkMode: 'class', theme: { extend: { fontFamily: { display: ['Sora','sans-serif'], sans: ['Inter','sans-serif'], mono: ['JetBrains Mono','monospace'] } } } }</script>
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+<script>if (localStorage.getItem('hd_theme') === 'dark') document.documentElement.classList.add('dark');</script>
+
+<div id="sidebar"></div>
+<div class="lg:pl-64">
+  <div id="topbar"></div>
+  <main class="p-4 lg:p-8 max-w-7xl mx-auto space-y-5">
+    <h2 class="font-display text-xl font-bold">Manage Tickets</h2>
+
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm flex flex-wrap gap-3 items-center">
+      <div class="relative flex-1 min-w-[200px]">
+        <svg class="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-3.5-3.5"/></svg>
+        <input id="search" placeholder="Search by title or ticket ID…" class="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">
+      </div>
+      <select id="filter-category" class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm"><option value="">All categories</option></select>
+      <select id="filter-priority" class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm">
+        <option value="">All priorities</option><option>Low</option><option>Medium</option><option>High</option>
+      </select>
+      <select id="filter-status" class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm">
+        <option value="">All statuses</option><option>Open</option><option>In Progress</option><option>Resolved</option><option>Closed</option>
+      </select>
+      <select id="sort-by" class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm">
+        <option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option>
+        <option value="priority-desc">Priority: High → Low</option><option value="priority-asc">Priority: Low → High</option>
+      </select>
+    </div>
+
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 text-xs uppercase tracking-wide">
+            <tr>
+              <th class="text-left font-semibold px-4 py-3">Ticket</th>
+              <th class="text-left font-semibold px-4 py-3">Requester</th>
+              <th class="text-left font-semibold px-4 py-3">Category</th>
+              <th class="text-left font-semibold px-4 py-3">Priority</th>
+              <th class="text-left font-semibold px-4 py-3">Status</th>
+              <th class="text-left font-semibold px-4 py-3">Assigned</th>
+              <th class="text-right font-semibold px-4 py-3">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="ticket-body" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+        </table>
+      </div>
+      <div id="empty-state" class="hidden text-center py-14 text-slate-400 text-sm">No tickets match your filters.</div>
+    </div>
+    <div id="pagination"></div>
+  </main>
+</div>
+
+<script src="../assets/js/api.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script>
+  UI.initTheme();
+  (async () => {
+    if (!UI.guardAdmin()) return;
+    const PRI_RANK = { Low: 1, Medium: 2, High: 3 };
+    let page = 1; const perPage = 8;
+    let allTickets = [], team = [];
+
+    try {
+      const [{ user: admin }, notifications, tickets, categories, members] = await Promise.all([
+        API.me(), API.getNotifications(), API.getTickets(), API.getCategories(), API.getTeamMembers()
+      ]);
+      const unread = notifications.filter(n => !n.read).length;
+      UI.renderShell({ role: 'admin', active: 'tickets', name: admin.name, pageTitle: 'Manage Tickets', unreadCount: unread });
+      document.getElementById('filter-category').innerHTML += categories.map(c => `<option>${c}</option>`).join('');
+      allTickets = tickets;
+      team = members;
+    } catch (e) { UI.toast(e.message, 'error'); return; }
+
+    function getFiltered() {
+      let list = [...allTickets];
+      const q = document.getElementById('search').value.trim().toLowerCase();
+      const cat = document.getElementById('filter-category').value;
+      const pri = document.getElementById('filter-priority').value;
+      const status = document.getElementById('filter-status').value;
+      const sort = document.getElementById('sort-by').value;
+      if (q) list = list.filter(t => t.title.toLowerCase().includes(q) || t.id.toLowerCase().includes(q));
+      if (cat) list = list.filter(t => t.category === cat);
+      if (pri) list = list.filter(t => t.priority === pri);
+      if (status) list = list.filter(t => t.status === status);
+      if (sort === 'date-desc') list.sort((a,b) => new Date(b.createdAt) - new Date(a.createdAt));
+      if (sort === 'date-asc') list.sort((a,b) => new Date(a.createdAt) - new Date(b.createdAt));
+      if (sort === 'priority-desc') list.sort((a,b) => PRI_RANK[b.priority] - PRI_RANK[a.priority]);
+      if (sort === 'priority-asc') list.sort((a,b) => PRI_RANK[a.priority] - PRI_RANK[b.priority]);
+      return list;
+    }
+
+    function render() {
+      const filtered = getFiltered();
+      const { pageItems, ...pageInfo } = UI.paginate(filtered, page, perPage);
+      const body = document.getElementById('ticket-body');
+      document.getElementById('empty-state').classList.toggle('hidden', pageItems.length > 0);
+
+      body.innerHTML = pageItems.map(t => `
+        <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+          <td class="px-4 py-3">
+            <a href="ticket-details.html?id=${t.id}" class="font-medium hover:text-teal-600 dark:hover:text-teal-400">${t.title}</a>
+            <p class="text-xs text-slate-400 font-mono mt-0.5">${t.id.toUpperCase()} · ${UI.fmtDate(t.createdAt)}</p>
+          </td>
+          <td class="px-4 py-3 text-slate-600 dark:text-slate-300">${t.requesterName || 'Unknown'}</td>
+          <td class="px-4 py-3 text-slate-600 dark:text-slate-300">${t.category}</td>
+          <td class="px-4 py-3">
+            <select data-id="${t.id}" class="pri-select text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5">
+              ${['Low','Medium','High'].map(p => `<option ${p===t.priority?'selected':''}>${p}</option>`).join('')}
+            </select>
+          </td>
+          <td class="px-4 py-3">
+            <select data-id="${t.id}" class="status-select text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5">
+              ${['Open','In Progress','Resolved','Closed'].map(s => `<option ${s===t.status?'selected':''}>${s}</option>`).join('')}
+            </select>
+          </td>
+          <td class="px-4 py-3">
+            <select data-id="${t.id}" class="assign-select text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5">
+              <option value="" ${!t.assignedTo?'selected':''}>Unassigned</option>
+              ${team.map(m => `<option ${m===t.assignedTo?'selected':''}>${m}</option>`).join('')}
+            </select>
+          </td>
+          <td class="px-4 py-3 text-right space-x-1 whitespace-nowrap">
+            <a href="ticket-details.html?id=${t.id}" class="inline-flex p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500" title="View details">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+            </a>
+            <button data-id="${t.id}" class="del-btn inline-flex p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-900/30 text-rose-500" title="Delete ticket">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 7h12M9 7V5a2 2 0 012-2h2a2 2 0 012 2v2m2 0v13a2 2 0 01-2 2H8a2 2 0 01-2-2V7h12z"/></svg>
+            </button>
+          </td>
+        </tr>`).join('');
+
+      body.querySelectorAll('.status-select').forEach(el => el.addEventListener('change', async () => {
+        try { await API.updateTicket(el.dataset.id, { status: el.value }); UI.toast('Status updated', 'success'); refreshData(); }
+        catch (err) { UI.toast(err.message, 'error'); }
+      }));
+      body.querySelectorAll('.pri-select').forEach(el => el.addEventListener('change', async () => {
+        try { await API.updateTicket(el.dataset.id, { priority: el.value }); UI.toast('Priority updated', 'success'); refreshData(); }
+        catch (err) { UI.toast(err.message, 'error'); }
+      }));
+      body.querySelectorAll('.assign-select').forEach(el => el.addEventListener('change', async () => {
+        try { await API.updateTicket(el.dataset.id, { assignedTo: el.value }); UI.toast(el.value ? `Assigned to ${el.value}` : 'Unassigned', 'success'); refreshData(); }
+        catch (err) { UI.toast(err.message, 'error'); }
+      }));
+      body.querySelectorAll('.del-btn').forEach(el => el.addEventListener('click', async () => {
+        const ok = await UI.confirmModal({ title: 'Delete ticket?', message: 'This action cannot be undone.', confirmText: 'Delete', danger: true });
+        if (ok) {
+          try { await API.deleteTicket(el.dataset.id); UI.toast('Ticket deleted', 'success'); refreshData(); }
+          catch (err) { UI.toast(err.message, 'error'); }
+        }
+      }));
+
+      UI.renderPagination(document.getElementById('pagination'), pageInfo, (p) => { page = p; render(); });
+    }
+
+    async function refreshData() {
+      allTickets = await API.getTickets();
+      render();
+    }
+
+    ['search','filter-category','filter-priority','filter-status','sort-by'].forEach(id => {
+      document.getElementById(id).addEventListener('input', () => { page = 1; render(); });
+    });
+    render();
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "helpdesk-backend",
+  "version": "1.0.0",
+  "description": "Zero-dependency REST API for the HelpDesk ticket raising system, built with Node core modules only (http, node:sqlite, crypto).",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "reset-db": "node -e \"require('fs').rmSync(require('path').join(__dirname,'data','helpdesk.db'), {force:true}); console.log('Database reset — it will reseed on next start.');\""
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "license": "MIT",
+  "dependencies": {}
+}

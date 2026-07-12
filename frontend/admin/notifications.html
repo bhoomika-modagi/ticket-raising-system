@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Notifications — HelpDesk Admin</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config = { darkMode: 'class', theme: { extend: { fontFamily: { display: ['Sora','sans-serif'], sans: ['Inter','sans-serif'] } } } }</script>
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+<script>if (localStorage.getItem('hd_theme') === 'dark') document.documentElement.classList.add('dark');</script>
+
+<div id="sidebar"></div>
+<div class="lg:pl-64">
+  <div id="topbar"></div>
+  <main class="p-4 lg:p-8 max-w-4xl mx-auto space-y-6">
+
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm">
+      <h3 class="font-display font-semibold mb-1">Send an announcement</h3>
+      <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">Broadcast a message to all users on the platform.</p>
+      <form id="announce-form" class="space-y-3">
+        <input id="a-title" required placeholder="Announcement title" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm">
+        <textarea id="a-message" required rows="3" placeholder="Write your announcement…" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm resize-none"></textarea>
+        <button class="rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold px-5 py-2.5 text-sm transition">Send announcement</button>
+      </form>
+    </div>
+
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm">
+      <h3 class="font-display font-semibold mb-4">Announcement history</h3>
+      <div id="announce-list" class="space-y-3"></div>
+    </div>
+
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="font-display font-semibold">Notification history</h3>
+        <button id="mark-all" class="text-sm font-medium text-teal-600 dark:text-teal-400 hover:underline">Mark all as read</button>
+      </div>
+      <div id="notif-list" class="space-y-2"></div>
+    </div>
+
+  </main>
+</div>
+
+<script src="../assets/js/api.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script>
+  UI.initTheme();
+  (async () => {
+    if (!UI.guardAdmin()) return;
+    let admin;
+    try {
+      const me = await API.me();
+      admin = me.user;
+    } catch (e) {
+      UI.toast(e.message, 'error');
+      return;
+    }
+
+    async function render() {
+      let notifs = [], announcements = [];
+      try {
+        [notifs, announcements] = await Promise.all([API.getNotifications(), API.getAnnouncements()]);
+      } catch (e) {
+        UI.toast(e.message, 'error');
+      }
+      notifs = notifs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      const unread = notifs.filter(n => !n.read).length;
+      UI.renderShell({ role: 'admin', active: 'notifications', name: admin.name, pageTitle: 'Notifications', unreadCount: unread });
+
+      document.getElementById('announce-list').innerHTML = announcements.map(a => `
+        <div class="rounded-xl border border-slate-100 dark:border-slate-800 p-4">
+          <div class="flex items-center justify-between gap-2">
+            <p class="font-medium text-sm">${a.title}</p>
+            <span class="text-xs text-slate-400">${UI.timeAgo(a.createdAt)}</span>
+          </div>
+          <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">${a.message}</p>
+        </div>`).join('') || `<p class="text-sm text-slate-400">No announcements sent yet.</p>`;
+
+      document.getElementById('notif-list').innerHTML = notifs.length ? notifs.map(n => `
+        <div data-id="${n.id}" class="notif-item flex items-start gap-3 rounded-xl border ${n.read ? 'border-slate-100 dark:border-slate-800' : 'border-teal-200 dark:border-teal-800 bg-teal-50/50 dark:bg-teal-900/10'} p-3.5 cursor-pointer">
+          <div class="h-8 w-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+            <svg class="h-4 w-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/></svg>
+          </div>
+          <div class="min-w-0 flex-1">
+            <p class="text-sm ${n.read ? 'text-slate-600 dark:text-slate-300' : 'font-medium'}">${n.message}</p>
+            <p class="text-xs text-slate-400 mt-0.5">${UI.timeAgo(n.createdAt)}</p>
+          </div>
+          ${!n.read ? '<span class="h-2 w-2 rounded-full bg-teal-600 mt-2 shrink-0"></span>' : ''}
+        </div>`).join('') : `<p class="text-sm text-slate-400 text-center py-6">No notifications yet.</p>`;
+
+      document.querySelectorAll('.notif-item').forEach(el => el.addEventListener('click', async () => {
+        try { await API.markNotificationRead(el.dataset.id); render(); } catch (e) { UI.toast(e.message, 'error'); }
+      }));
+    }
+
+    document.getElementById('announce-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const title = document.getElementById('a-title').value.trim();
+      const message = document.getElementById('a-message').value.trim();
+      try {
+        await API.sendAnnouncement(title, message);
+        UI.toast('Announcement sent to all users', 'success');
+        e.target.reset();
+        render();
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    });
+
+    document.addEventListener('click', async (e) => {
+      if (e.target.id === 'mark-all') {
+        try { await API.markAllRead(); render(); UI.toast('All notifications marked as read', 'info'); }
+        catch (err) { UI.toast(err.message, 'error'); }
+      }
+    });
+
+    render();
+  })();
+</script>
+</body>
+</html>

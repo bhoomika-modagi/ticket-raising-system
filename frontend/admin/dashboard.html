@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin Dashboard — HelpDesk</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config = { darkMode: 'class', theme: { extend: { fontFamily: { display: ['Sora','sans-serif'], sans: ['Inter','sans-serif'], mono: ['JetBrains Mono','monospace'] } } } }</script>
+<link rel="stylesheet" href="../assets/css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+<script>if (localStorage.getItem('hd_theme') === 'dark') document.documentElement.classList.add('dark');</script>
+
+<div id="sidebar"></div>
+<div class="lg:pl-64">
+  <div id="topbar"></div>
+  <main class="p-4 lg:p-8 max-w-6xl mx-auto space-y-6">
+
+    <div id="stat-cards" class="grid grid-cols-2 lg:grid-cols-5 gap-4"></div>
+
+    <div class="grid lg:grid-cols-2 gap-6">
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+        <h3 class="font-display font-semibold mb-4">Tickets by status</h3>
+        <div class="h-64"><canvas id="chart-status"></canvas></div>
+      </div>
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+        <h3 class="font-display font-semibold mb-4">Tickets by priority</h3>
+        <div class="h-64"><canvas id="chart-priority"></canvas></div>
+      </div>
+    </div>
+
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="font-display font-semibold">Recent activity</h3>
+        <a href="tickets.html" class="text-sm font-medium text-teal-600 dark:text-teal-400 hover:underline">View all tickets</a>
+      </div>
+      <div id="activity-list" class="space-y-3"></div>
+    </div>
+
+  </main>
+</div>
+
+<script src="../assets/js/api.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script>
+  UI.initTheme();
+  (async () => {
+    if (!UI.guardAdmin()) return;
+    let admin, tickets, notifications;
+    try {
+      const results = await Promise.all([API.me(), API.getTickets(), API.getNotifications()]);
+      admin = results[0].user; tickets = results[1]; notifications = results[2];
+    } catch (e) { UI.toast(e.message, 'error'); return; }
+
+    const unread = notifications.filter(n => !n.read).length;
+    UI.renderShell({ role: 'admin', active: 'dashboard', name: admin.name, pageTitle: 'Dashboard', unreadCount: unread });
+
+    const counts = { Open: 0, 'In Progress': 0, Resolved: 0, Closed: 0 };
+    const priCounts = { Low: 0, Medium: 0, High: 0 };
+    tickets.forEach(t => { counts[t.status] = (counts[t.status]||0)+1; priCounts[t.priority] = (priCounts[t.priority]||0)+1; });
+
+    const cardDefs = [
+      { label: 'Total Tickets', value: tickets.length, color: 'text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800', icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2' },
+      { label: 'Open', value: counts.Open, color: 'text-sky-600 bg-sky-100 dark:bg-sky-900/40 dark:text-sky-300', icon: 'M12 8v4l3 3' },
+      { label: 'In Progress', value: counts['In Progress'], color: 'text-amber-600 bg-amber-100 dark:bg-amber-900/40 dark:text-amber-300', icon: 'M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15' },
+      { label: 'Resolved', value: counts.Resolved, color: 'text-emerald-600 bg-emerald-100 dark:bg-emerald-900/40 dark:text-emerald-300', icon: 'M5 13l4 4L19 7' },
+      { label: 'Closed', value: counts.Closed, color: 'text-slate-500 bg-slate-100 dark:bg-slate-800 dark:text-slate-400', icon: 'M6 18L18 6M6 6l12 12' }
+    ];
+    document.getElementById('stat-cards').innerHTML = cardDefs.map(c => `
+      <div class="card-hover rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm">
+        <div class="h-9 w-9 rounded-lg ${c.color} flex items-center justify-center">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="${c.icon}"/></svg>
+        </div>
+        <p class="mt-3 text-2xl font-display font-bold">${c.value}</p>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${c.label}</p>
+      </div>`).join('');
+
+    const isDark = document.documentElement.classList.contains('dark');
+    const tickColor = isDark ? '#cbd5e1' : '#475569';
+
+    new Chart(document.getElementById('chart-status'), {
+      type: 'doughnut',
+      data: { labels: Object.keys(counts), datasets: [{ data: Object.values(counts), backgroundColor: ['#0ea5e9', '#f59e0b', '#10b981', '#94a3b8'], borderWidth: 0 }] },
+      options: { plugins: { legend: { position: 'bottom', labels: { color: tickColor, boxWidth: 12, font: { size: 11 } } } } }
+    });
+    new Chart(document.getElementById('chart-priority'), {
+      type: 'bar',
+      data: { labels: Object.keys(priCounts), datasets: [{ data: Object.values(priCounts), backgroundColor: ['#94a3b8', '#f59e0b', '#e11d48'], borderRadius: 6 }] },
+      options: { plugins: { legend: { display: false } }, scales: { x: { ticks: { color: tickColor } }, y: { ticks: { color: tickColor, stepSize: 1 }, beginAtZero: true } } }
+    });
+
+    const recent = [...tickets].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)).slice(0, 6);
+    document.getElementById('activity-list').innerHTML = recent.map(t => {
+      return `<a href="ticket-details.html?id=${t.id}" class="flex items-center justify-between gap-3 rounded-xl border border-slate-100 dark:border-slate-800 p-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="h-8 w-8 rounded-full bg-teal-100 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300 text-xs font-bold flex items-center justify-center shrink-0">${UI.initials(t.requesterName || '?')}</div>
+          <div class="min-w-0">
+            <p class="text-sm font-medium truncate">${t.title}</p>
+            <p class="text-xs text-slate-400">${t.requesterName || 'Unknown'} · updated ${UI.timeAgo(t.updatedAt)}</p>
+          </div>
+        </div>
+        ${UI.statusBadge(t.status)}
+      </a>`;
+    }).join('') || `<p class="text-sm text-slate-400 text-center py-6">No activity yet.</p>`;
+  })();
+</script>
+</body>
+</html>

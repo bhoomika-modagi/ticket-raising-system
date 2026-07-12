@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Settings — HelpDesk Admin</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config = { darkMode: 'class', theme: { extend: { fontFamily: { display: ['Sora','sans-serif'], sans: ['Inter','sans-serif'] } } } }</script>
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+<script>if (localStorage.getItem('hd_theme') === 'dark') document.documentElement.classList.add('dark');</script>
+
+<div id="sidebar"></div>
+<div class="lg:pl-64">
+  <div id="topbar"></div>
+  <main class="p-4 lg:p-8 max-w-3xl mx-auto space-y-6">
+
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm">
+      <h3 class="font-display font-semibold mb-1">Appearance</h3>
+      <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">Choose how the admin console looks on this device.</p>
+      <div class="flex gap-3">
+        <button id="light-btn" class="theme-opt flex-1 rounded-xl border p-4 text-left transition">
+          <div class="h-16 rounded-lg bg-white border border-slate-200 mb-2"></div>
+          <p class="text-sm font-medium">Light</p>
+        </button>
+        <button id="dark-btn" class="theme-opt flex-1 rounded-xl border p-4 text-left transition">
+          <div class="h-16 rounded-lg bg-slate-900 border border-slate-700 mb-2"></div>
+          <p class="text-sm font-medium">Dark</p>
+        </button>
+      </div>
+    </div>
+
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm">
+      <h3 class="font-display font-semibold mb-1">Categories</h3>
+      <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">Manage the ticket categories users can select from.</p>
+      <form id="cat-form" class="flex gap-2 mb-4">
+        <input id="cat-input" placeholder="Add a category…" class="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm">
+        <button class="rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold px-4 text-sm transition">Add</button>
+      </form>
+      <div id="cat-list" class="flex flex-wrap gap-2"></div>
+    </div>
+
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm">
+      <h3 class="font-display font-semibold mb-1">Priorities</h3>
+      <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">Manage available priority levels for tickets.</p>
+      <form id="pri-form" class="flex gap-2 mb-4">
+        <input id="pri-input" placeholder="Add a priority level…" class="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm">
+        <button class="rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold px-4 text-sm transition">Add</button>
+      </form>
+      <div id="pri-list" class="flex flex-wrap gap-2"></div>
+    </div>
+
+  </main>
+</div>
+
+<script src="../assets/js/api.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script>
+  UI.initTheme();
+  (async () => {
+    if (!UI.guardAdmin()) return;
+    let admin;
+    try {
+      admin = (await API.me()).user;
+      const unread = (await API.getNotifications()).filter(n => !n.read).length;
+      UI.renderShell({ role: 'admin', active: 'settings', name: admin.name, pageTitle: 'Settings', unreadCount: unread });
+    } catch (e) {
+      UI.toast(e.message, 'error');
+      return;
+    }
+
+    function chip(label, onRemove) {
+      const el = document.createElement('span');
+      el.className = 'inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-slate-800 pl-3 pr-1.5 py-1.5 text-sm font-medium';
+      el.innerHTML = `${label} <button class="h-5 w-5 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center text-slate-400">&times;</button>`;
+      el.querySelector('button').addEventListener('click', onRemove);
+      return el;
+    }
+
+    async function renderCats() {
+      const list = document.getElementById('cat-list');
+      list.innerHTML = '';
+      const cats = await API.getCategories();
+      cats.forEach(c => list.appendChild(chip(c, async () => {
+        const ok = await UI.confirmModal({ title: `Remove "${c}"?`, message: 'Existing tickets keep this category, but it won\'t be selectable for new tickets.', confirmText: 'Remove', danger: true });
+        if (ok) {
+          try { await API.deleteCategory(c); renderCats(); UI.toast('Category removed', 'success'); }
+          catch (e) { UI.toast(e.message, 'error'); }
+        }
+      })));
+    }
+    async function renderPris() {
+      const list = document.getElementById('pri-list');
+      list.innerHTML = '';
+      const pris = await API.getPriorities();
+      pris.forEach(p => list.appendChild(chip(p, async () => {
+        const ok = await UI.confirmModal({ title: `Remove "${p}"?`, message: 'This priority level will no longer be selectable for new tickets.', confirmText: 'Remove', danger: true });
+        if (ok) {
+          try { await API.deletePriority(p); renderPris(); UI.toast('Priority removed', 'success'); }
+          catch (e) { UI.toast(e.message, 'error'); }
+        }
+      })));
+    }
+    renderCats(); renderPris();
+
+    document.getElementById('cat-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const v = document.getElementById('cat-input').value.trim();
+      if (!v) return;
+      try {
+        await API.addCategory(v);
+        renderCats();
+        document.getElementById('cat-input').value = '';
+        UI.toast('Category added', 'success');
+      } catch (err) { UI.toast(err.message, 'error'); }
+    });
+    document.getElementById('pri-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const v = document.getElementById('pri-input').value.trim();
+      if (!v) return;
+      try {
+        await API.addPriority(v);
+        renderPris();
+        document.getElementById('pri-input').value = '';
+        UI.toast('Priority added', 'success');
+      } catch (err) { UI.toast(err.message, 'error'); }
+    });
+
+    function syncThemeButtons() {
+      const isDark = document.documentElement.classList.contains('dark');
+      document.getElementById('light-btn').classList.toggle('border-teal-600', !isDark);
+      document.getElementById('light-btn').classList.toggle('border-slate-200', isDark);
+      document.getElementById('dark-btn').classList.toggle('border-teal-600', isDark);
+      document.getElementById('dark-btn').classList.toggle('border-slate-200', !isDark);
+    }
+    document.getElementById('light-btn').addEventListener('click', () => { if (document.documentElement.classList.contains('dark')) UI.toggleTheme(); syncThemeButtons(); });
+    document.getElementById('dark-btn').addEventListener('click', () => { if (!document.documentElement.classList.contains('dark')) UI.toggleTheme(); syncThemeButtons(); });
+    syncThemeButtons();
+  })();
+</script>
+</body>
+</html>

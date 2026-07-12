@@ -1,0 +1,54 @@
+@import url('https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap');
+
+:root {
+  color-scheme: light;
+}
+html.dark { color-scheme: dark; }
+
+body {
+  font-family: 'Inter', system-ui, sans-serif;
+}
+.font-display { font-family: 'Sora', system-ui, sans-serif; }
+.font-mono { font-family: 'JetBrains Mono', monospace; }
+
+/* Scrollbars */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 8px; }
+html.dark ::-webkit-scrollbar-thumb { background: #334155; }
+
+/* Toast animations */
+@keyframes toastIn { from { opacity: 0; transform: translateY(-8px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes toastOut { from { opacity: 1; } to { opacity: 0; transform: translateX(12px); } }
+.toast-in { animation: toastIn .22s ease-out; }
+.toast-out { animation: toastOut .22s ease-in forwards; }
+
+@keyframes modalIn { from { opacity: 0; } to { opacity: 1; } }
+.modal-in { animation: modalIn .18s ease-out; }
+.modal-in > div { animation: modalPop .2s ease-out; }
+@keyframes modalPop { from { opacity: 0; transform: translateY(6px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
+@keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+.fade-up { animation: fadeUp .3s ease-out both; }
+
+/* Skeleton loading */
+@keyframes shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+.skeleton {
+  background: linear-gradient(90deg, rgba(148,163,184,.15) 25%, rgba(148,163,184,.3) 37%, rgba(148,163,184,.15) 63%);
+  background-size: 800px 100px;
+  animation: shimmer 1.4s infinite linear;
+}
+
+.hd-sidebar { transition: transform .25s ease; }
+
+.card-hover { transition: transform .15s ease, box-shadow .15s ease; }
+.card-hover:hover { transform: translateY(-2px); box-shadow: 0 10px 24px -8px rgba(15, 118, 110, .18); }
+
+input:focus, select:focus, textarea:focus, button:focus-visible {
+  outline: 2px solid #0f766e;
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}
